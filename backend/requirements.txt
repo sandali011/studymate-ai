@@ -3,3 +3,6 @@ uvicorn[standard]
 sqlalchemy
 psycopg2-binary
 python-dotenv
+bcrypt
+pypdf  #read pdf text page by page
+pypdf  #library for pdf processing
