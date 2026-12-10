@@ -1,0 +1,70 @@
+from typing import List
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+from app.db.database import get_db
+from app.db.models import QuizResult, Subject, User
+from app.schemas import EssayGradeRequest, QuizScoreSave, QuizScoreResponse
+from app.core.security import get_current_user
+from app.routers.chat import _get_subject_and_notes
+from app.services.ai_service import generate_mcq_quiz, generate_essay_questions, grade_essay_answer
+
+router = APIRouter(prefix="/subjects/{subject_id}/quiz", tags=["Quiz & Practice"])
+
+@router.post("/mcq")
+def get_mcq_quiz(
+    subject_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    _, combined_notes = _get_subject_and_notes(subject_id, current_user.id, db)
+    return {"questions": generate_mcq_quiz(combined_notes)}
+
+@router.post("/essay")
+def get_essay_questions(
+    subject_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    _, combined_notes = _get_subject_and_notes(subject_id, current_user.id, db)
+    return {"questions": generate_essay_questions(combined_notes)}
+
+@router.post("/grade-essay")
+def grade_essay(
+    subject_id: int,
+    data: EssayGradeRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    _get_subject_and_notes(subject_id, current_user.id, db)  # User & Subject check
+    return grade_essay_answer(data.question, data.model_answer, data.user_answer)
+
+@router.post("/score", response_model=QuizScoreResponse)
+def save_quiz_score(
+    subject_id: int,
+    data: QuizScoreSave,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    _get_subject_and_notes(subject_id, current_user.id, db)
+    result = QuizResult(
+        user_id=current_user.id,
+        subject_id=subject_id,
+        quiz_type=data.quiz_type,
+        score=data.score,
+        total=data.total
+    )
+    db.add(result)
+    db.commit()
+    db.refresh(result)
+    return result
+
+@router.get("/scores", response_model=List[QuizScoreResponse])
+def get_quiz_scores(
+    subject_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return db.query(QuizResult).filter(
+        QuizResult.subject_id == subject_id,
+        QuizResult.user_id == current_user.id
+    ).all()
