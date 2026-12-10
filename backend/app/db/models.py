@@ -48,4 +48,15 @@ class Message(Base):
     subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
-    subject = relationship("Subject", back_populates="messages")   
+    subject = relationship("Subject", back_populates="messages") 
+
+class QuizResult(Base):
+    __tablename__ = "quiz_results"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    subject_id = Column(Integer, ForeignKey("subjects.id"), nullable=False)
+    quiz_type = Column(String, nullable=False)  # "mcq" or "essay"
+    score = Column(Integer, nullable=False)
+    total = Column(Integer, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())  

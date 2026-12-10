@@ -6,3 +6,4 @@ python-dotenv
 bcrypt
 pypdf  #read pdf text page by page
 pypdf  #library for pdf processing
+google-genai # Google gemini AI library

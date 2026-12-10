@@ -7,6 +7,7 @@ from app.db.database import get_db
 from app.db.models import Document, Subject, User
 from app.schemas import DocumentResponse
 from app.core.security import get_current_user
+from app.services.ai_service import extract_text_from_scanned_pdf
 
 router = APIRouter(prefix="/subjects/{subject_id}/documents", tags=["Documents"])
 
@@ -37,6 +38,8 @@ async def upload_document(
             extracted_pages.append(f"[Page {page_num}]\n{text.strip()}")
 
     full_text = "\n\n".join(extracted_pages)
+    if not full_text:
+        full_text=extract_text_from_scanned_pdf(contents)
     if not full_text:
         raise HTTPException(status_code=400, detail="Could not extract text from this PDF")
 

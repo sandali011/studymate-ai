@@ -48,3 +48,35 @@ class DocumentResponse(BaseModel):
 
     class Config:
         from_attributes = True
+class ChatRequest(BaseModel):
+    question: str = Field(min_length=1)
+
+class MessageResponse(BaseModel):
+    id: int
+    role: str
+    content: str
+
+    class Config:
+        from_attributes = True
+
+class SummaryResponse(BaseModel):
+    summary: str
+
+class EssayGradeRequest(BaseModel):
+    question: str
+    model_answer: str
+    user_answer: str = Field(min_length=1)
+
+class QuizScoreSave(BaseModel):
+    quiz_type: str  # "mcq" හෝ "essay"
+    score: int
+    total: int
+
+class QuizScoreResponse(BaseModel):
+    id: int
+    quiz_type: str
+    score: int
+    total: int
+
+    class Config:
+        from_attributes = True
