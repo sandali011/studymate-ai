@@ -1,9 +1,11 @@
 fastapi
 uvicorn[standard]
 sqlalchemy
-psycopg2-binary
+psycopg[binary]
 python-dotenv
 bcrypt
-pypdf  #read pdf text page by page
-pypdf  #library for pdf processing
-google-genai # Google gemini AI library
+pydantic[email]
+pyjwt
+pypdf
+python-multipart
+google-genai
