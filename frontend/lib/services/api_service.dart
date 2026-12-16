@@ -1,25 +1,46 @@
 import 'dart:convert';
-
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  //  local backend URL of chrome web
-  static const String baseUrl = 'http://127.0.0.1:8000';
+  // Chrome Web: http://127.0.0.1:8000 | Android Emulator: http://10.0.2.2:8000
+  static String get baseUrl =>
+      kIsWeb ? 'http://127.0.0.1:8000' : 'http://10.0.2.2:8000';
 
-  // 1. JWT Token saved phone storage /local
   static Future<void> saveToken(String token) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('jwt_token', token);
   }
 
-  // 2. get saved token
   static Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getString('jwt_token');
   }
 
-  // 3. call to register Api
+  static Future<String> getUserInitial() async {
+    final prefs = await SharedPreferences.getInstance();
+    final name = prefs.getString('user_name') ?? prefs.getString('user_email') ?? '';
+    final trimmed = name.trim();
+    return trimmed.isNotEmpty ? trimmed[0].toUpperCase() : 'U';
+  }
+
+  static Future<void> logout() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('jwt_token');
+    await prefs.remove('user_name');
+    await prefs.remove('user_email');
+  }
+
+  static Future<Map<String, String>> _authHeaders({bool json = false}) async {
+    final token = await getToken();
+    return {
+      if (json) 'Content-Type': 'application/json',
+      'Authorization': 'Bearer $token',
+    };
+  }
+
+  // --- AUTH ---
   static Future<String?> register(
     String fullName,
     String email,
@@ -35,26 +56,23 @@ class ApiService {
           'password': password,
         }),
       );
-
-      if (res.statusCode == 201) return null; // Success
+      if (res.statusCode == 201) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('user_name', fullName);
+        await prefs.setString('user_email', email);
+        return null;
+      }
       try {
         final data = jsonDecode(res.body);
         return data['detail']?.toString() ?? 'Registration failed';
       } catch (_) {
         return 'Something went wrong. Please try again.';
       }
-    } catch (e) {
+    } catch (_) {
       return 'Unable to connect. Please try again.';
     }
   }
 
-  // 4. Logout (Token එක delete කරනවා)
-  static Future<void> logout() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('jwt_token');
-  }
-
-  // 5. Login API එකට call කරලා Token එක save කරනවා
   static Future<String?> login(String email, String password) async {
     try {
       final res = await http.post(
@@ -62,11 +80,12 @@ class ApiService {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'email': email, 'password': password}),
       );
-
       if (res.statusCode == 200) {
         final data = jsonDecode(res.body);
         await saveToken(data['access_token']);
-        return null; // Login හරි!
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString('user_email', email);
+        return null;
       }
       try {
         final data = jsonDecode(res.body);
@@ -74,8 +93,218 @@ class ApiService {
       } catch (_) {
         return 'Something went wrong. Please try again.';
       }
-    } catch (e) {
+    } catch (_) {
       return 'Unable to connect. Please try again.';
     }
+  }
+
+  // --- SUBJECTS ---
+  static Future<List<dynamic>> getSubjects() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/subjects/'),
+        headers: await _authHeaders(),
+      );
+      if (res.statusCode == 200) return jsonDecode(res.body);
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<bool> createSubject(String name) async {
+    try {
+      final res = await http.post(
+        Uri.parse('$baseUrl/subjects/'),
+        headers: await _authHeaders(json: true),
+        body: jsonEncode({'name': name}),
+      );
+      return res.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> deleteSubject(int id) async {
+    try {
+      final res = await http.delete(
+        Uri.parse('$baseUrl/subjects/$id'),
+        headers: await _authHeaders(),
+      );
+      return res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // --- DOCUMENTS (PDF UPLOAD) ---
+  static Future<List<dynamic>> getDocuments(int subjectId) async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/subjects/$subjectId/documents/'),
+        headers: await _authHeaders(),
+      );
+      if (res.statusCode == 200) return jsonDecode(res.body);
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<String?> uploadPdf(
+    int subjectId,
+    String filename,
+    List<int> bytes,
+  ) async {
+    try {
+      final token = await getToken();
+      final request = http.MultipartRequest(
+        'POST',
+        Uri.parse('$baseUrl/subjects/$subjectId/documents/'),
+      );
+      request.headers['Authorization'] = 'Bearer $token';
+      request.files.add(
+        http.MultipartFile.fromBytes('file', bytes, filename: filename),
+      );
+      final streamed = await request.send();
+      final res = await http.Response.fromStream(streamed);
+      if (res.statusCode == 201) return null;
+      try {
+        final data = jsonDecode(res.body);
+        return data['detail']?.toString() ?? 'Upload failed';
+      } catch (_) {
+        return 'Could not upload PDF.';
+      }
+    } catch (_) {
+      return 'Unable to upload PDF. Please try again.';
+    }
+  }
+
+  // --- AI CHAT & SUMMARY ---
+  static Future<List<dynamic>> getMessages(int subjectId) async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/subjects/$subjectId/messages'),
+        headers: await _authHeaders(),
+      );
+      if (res.statusCode == 200) return jsonDecode(res.body);
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<Map<String, dynamic>?> sendMessage(
+    int subjectId,
+    String question,
+  ) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/subjects/$subjectId/chat'),
+      headers: await _authHeaders(json: true),
+      body: jsonEncode({'question': question}),
+    );
+    if (res.statusCode == 200) return jsonDecode(res.body);
+    try {
+      final data = jsonDecode(res.body);
+      throw Exception(data['detail'] ?? 'Chat failed');
+    } catch (e) {
+      if (e is Exception) rethrow;
+      throw Exception('Failed to get AI response');
+    }
+  }
+
+  static Future<String> getSummary(int subjectId) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/subjects/$subjectId/summary'),
+      headers: await _authHeaders(),
+    );
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body)['summary'] ?? '';
+    }
+    try {
+      final data = jsonDecode(res.body);
+      throw Exception(data['detail'] ?? 'Summary failed');
+    } catch (e) {
+      if (e is Exception) rethrow;
+      throw Exception('Failed to generate summary');
+    }
+  }
+
+  // --- QUIZ & ESSAY PRACTICE ---
+  static Future<List<dynamic>> generateMcqQuiz(int subjectId) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/subjects/$subjectId/quiz/mcq'),
+      headers: await _authHeaders(),
+    );
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body)['questions'] ?? [];
+    }
+    try {
+      final data = jsonDecode(res.body);
+      throw Exception(data['detail'] ?? 'Failed to generate quiz');
+    } catch (e) {
+      if (e is Exception) rethrow;
+      throw Exception('Failed to generate quiz');
+    }
+  }
+
+  static Future<List<dynamic>> generateEssayQuestions(int subjectId) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/subjects/$subjectId/quiz/essay'),
+      headers: await _authHeaders(),
+    );
+    if (res.statusCode == 200) {
+      return jsonDecode(res.body)['questions'] ?? [];
+    }
+    try {
+      final data = jsonDecode(res.body);
+      throw Exception(data['detail'] ?? 'Failed to generate essay questions');
+    } catch (e) {
+      if (e is Exception) rethrow;
+      throw Exception('Failed to generate essay questions');
+    }
+  }
+
+  static Future<Map<String, dynamic>> gradeEssay(
+    int subjectId,
+    String question,
+    String modelAnswer,
+    String userAnswer,
+  ) async {
+    final res = await http.post(
+      Uri.parse('$baseUrl/subjects/$subjectId/quiz/grade-essay'),
+      headers: await _authHeaders(json: true),
+      body: jsonEncode({
+        'question': question,
+        'model_answer': modelAnswer,
+        'user_answer': userAnswer,
+      }),
+    );
+    if (res.statusCode == 200) return jsonDecode(res.body);
+    throw Exception('Failed to grade answer');
+  }
+
+  static Future<void> saveScore(
+    int subjectId,
+    String quizType,
+    int score,
+    int total,
+  ) async {
+    try {
+      await http.post(
+        Uri.parse('$baseUrl/subjects/$subjectId/quiz/score'),
+        headers: await _authHeaders(json: true),
+        body: jsonEncode({
+          'quiz_type': quizType,
+          'score': score,
+          'total': total,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  static Future<List<dynamic>> getScores(int subjectId) async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/subjects/$subjectId/quiz/scores'),
+        headers: await _authHeaders(),
+      );
+      if (res.statusCode == 200) return jsonDecode(res.body);
+    } catch (_) {}
+    return [];
   }
 }
