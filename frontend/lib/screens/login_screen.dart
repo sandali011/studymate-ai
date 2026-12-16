@@ -187,6 +187,9 @@ class _LoginScreenState extends State<LoginScreen> {
               onPressed: () => setState(() {
                 isLogin = !isLogin;
                 errorMessage = null;
+                _nameController.clear();
+                _emailController.clear();
+                _passwordController.clear();
               }),
               child: Text(
                 isLogin
