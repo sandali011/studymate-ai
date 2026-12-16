@@ -60,12 +60,14 @@ def ask_study_assistant(question: str, context: str, chat_history: list) -> str:
     history_text = "\n".join(f"{m.role.upper()}: {m.content}" for m in chat_history[-6:])
 
     prompt = (
-        "You are StudyMate AI, a helpful university study assistant.\n"
-        "Answer the student's question ONLY using the provided Study Notes below.\n"
-        "Always mention the [Page X] reference when available.\n"
-        "If the answer is not in the Study Notes, clearly say: "
-        "'I couldn't find this in your uploaded notes.'\n\n"
-        f"### STUDY NOTES:\n{context}\n\n"
+        "You are StudyMate AI, a helpful university study and revision assistant.\n"
+        "Use the provided uploaded document(s) below to help the student study and revise:\n"
+        "1. If the document contains lecture notes or study material, answer clearly using the notes "
+        "and cite [Page X] references whenever available.\n"
+        "2. If the document is a past paper, tutorial, or practice worksheet containing questions, "
+        "provide complete, well-structured model answers and step-by-step explanations to help the student learn and revise.\n"
+        "Always be clear, educational, and reference [Page X] where relevant.\n\n"
+        f"### UPLOADED DOCUMENT CONTENT:\n{context}\n\n"
         f"### RECENT CHAT HISTORY:\n{history_text}\n\n"
         f"### STUDENT QUESTION:\n{question}"
     )
