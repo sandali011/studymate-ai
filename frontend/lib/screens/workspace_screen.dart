@@ -84,7 +84,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     final files = await FilePicker.pickFiles(
       type: FileType.custom,
       allowedExtensions: ['pdf'],
-      allowMultiple: true,
     );
     if (files.isEmpty) return;
 
