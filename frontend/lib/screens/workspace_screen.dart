@@ -1,0 +1,746 @@
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+import '../services/api_service.dart';
+
+class WorkspaceScreen extends StatefulWidget {
+  final int subjectId;
+  final String subjectName;
+
+  const WorkspaceScreen({
+    super.key,
+    required this.subjectId,
+    required this.subjectName,
+  });
+
+  @override
+  State<WorkspaceScreen> createState() => _WorkspaceScreenState();
+}
+
+class _WorkspaceScreenState extends State<WorkspaceScreen> {
+  int _currentIndex = 0;
+
+  // Documents & Chat state
+  List<dynamic> documents = [];
+  List<dynamic> messages = [];
+  String userInitial = 'U';
+  bool uploadingPdf = false;
+  bool sendingChat = false;
+  final _chatController = TextEditingController();
+
+  // Voice Input
+  final SpeechToText _speech = SpeechToText();
+  bool isListening = false;
+
+  // Summary state
+  String? summaryText;
+  bool loadingSummary = false;
+
+  // Practice (MCQ + Essay) state
+  List<dynamic> mcqQuestions = [];
+  Map<int, String> selectedMcqAnswers = {};
+  bool mcqSubmitted = false;
+  bool loadingQuiz = false;
+
+  List<dynamic> essayQuestions = [];
+  Map<int, TextEditingController> essayControllers = {};
+  Map<int, Map<String, dynamic>> essayGrades = {};
+  List<dynamic> pastScores = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInitialData();
+  }
+
+  @override
+  void dispose() {
+    _chatController.dispose();
+    for (final c in essayControllers.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _loadInitialData() async {
+    final initial = await ApiService.getUserInitial();
+    final docs = await ApiService.getDocuments(widget.subjectId);
+    final msgs = await ApiService.getMessages(widget.subjectId);
+    final scores = await ApiService.getScores(widget.subjectId);
+    if (!mounted) return;
+    setState(() {
+      userInitial = initial;
+      documents = docs;
+      messages = msgs;
+      pastScores = scores;
+    });
+  }
+
+  Future<void> _pickAndUploadPdf() async {
+    final files = await FilePicker.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: ['pdf'],
+    );
+    if (files.isEmpty) return;
+
+    final file = files.first;
+    final bytes = await file.readAsBytes();
+    if (bytes.isEmpty) return;
+
+    setState(() => uploadingPdf = true);
+    final err = await ApiService.uploadPdf(
+      widget.subjectId,
+      file.name,
+      bytes,
+    );
+    if (!mounted) return;
+    setState(() => uploadingPdf = false);
+
+    if (err == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Uploaded "${file.name}" successfully!')),
+      );
+      final docs = await ApiService.getDocuments(widget.subjectId);
+      if (mounted) setState(() => documents = docs);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(err), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  Future<void> _toggleVoice() async {
+    if (isListening) {
+      await _speech.stop();
+      setState(() => isListening = false);
+      return;
+    }
+    final available = await _speech.initialize();
+    if (!available) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Microphone not available')),
+        );
+      }
+      return;
+    }
+    setState(() => isListening = true);
+    await _speech.listen(
+      onResult: (res) {
+        setState(() => _chatController.text = res.recognizedWords);
+      },
+    );
+  }
+
+  Future<void> _sendChat() async {
+    final q = _chatController.text.trim();
+    if (q.isEmpty || sendingChat) return;
+
+    _chatController.clear();
+    setState(() {
+      messages.add({'role': 'user', 'content': q});
+      sendingChat = true;
+    });
+
+    try {
+      final reply = await ApiService.sendMessage(widget.subjectId, q);
+      if (!mounted) return;
+      if (reply != null) {
+        setState(() => messages.add(reply));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => sendingChat = false);
+    }
+  }
+
+  Future<void> _generateSummary() async {
+    setState(() => loadingSummary = true);
+    try {
+      final s = await ApiService.getSummary(widget.subjectId);
+      if (mounted) setState(() => summaryText = s);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => loadingSummary = false);
+    }
+  }
+
+  Future<void> _loadMcqQuiz() async {
+    setState(() {
+      loadingQuiz = true;
+      mcqSubmitted = false;
+      selectedMcqAnswers.clear();
+    });
+    try {
+      final qs = await ApiService.generateMcqQuiz(widget.subjectId);
+      if (mounted) setState(() => mcqQuestions = qs);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => loadingQuiz = false);
+    }
+  }
+
+  Future<void> _submitMcqQuiz() async {
+    int score = 0;
+    for (int i = 0; i < mcqQuestions.length; i++) {
+      if (selectedMcqAnswers[i] == mcqQuestions[i]['correct_answer']) {
+        score++;
+      }
+    }
+    setState(() => mcqSubmitted = true);
+    await ApiService.saveScore(
+      widget.subjectId,
+      'mcq',
+      score,
+      mcqQuestions.length,
+    );
+    final scores = await ApiService.getScores(widget.subjectId);
+    if (mounted) setState(() => pastScores = scores);
+  }
+
+  Future<void> _loadEssayQuestions() async {
+    setState(() {
+      loadingQuiz = true;
+      essayGrades.clear();
+    });
+    try {
+      final qs = await ApiService.generateEssayQuestions(widget.subjectId);
+      for (final c in essayControllers.values) {
+        c.dispose();
+      }
+      essayControllers = {
+        for (int i = 0; i < qs.length; i++) i: TextEditingController(),
+      };
+      if (mounted) setState(() => essayQuestions = qs);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString().replaceFirst('Exception: ', '')),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => loadingQuiz = false);
+    }
+  }
+
+  Future<void> _gradeEssay(int index) async {
+    final answer = essayControllers[index]?.text.trim() ?? '';
+    if (answer.isEmpty) return;
+
+    final q = essayQuestions[index];
+    try {
+      final res = await ApiService.gradeEssay(
+        widget.subjectId,
+        q['question'],
+        q['model_answer'],
+        answer,
+      );
+      await ApiService.saveScore(
+        widget.subjectId,
+        'essay',
+        res['score'] ?? 0,
+        10,
+      );
+      final scores = await ApiService.getScores(widget.subjectId);
+      if (mounted) {
+        setState(() {
+          essayGrades[index] = res;
+          pastScores = scores;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not grade answer')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isMobile = MediaQuery.of(context).size.width < 700;
+    final pages = [
+      _buildChatTab(),
+      _buildPdfTab(),
+      _buildSummaryTab(),
+      _buildPracticeTab(),
+    ];
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.subjectName),
+        bottom: isMobile
+            ? null
+            : PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _buildWebTab(0, Icons.chat_bubble_outline, 'AI Chat'),
+                    _buildWebTab(1, Icons.picture_as_pdf_outlined, 'PDFs'),
+                    _buildWebTab(2, Icons.summarize_outlined, 'Summary'),
+                    _buildWebTab(3, Icons.quiz_outlined, 'Practice & Quiz'),
+                  ],
+                ),
+              ),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 950),
+          child: IndexedStack(index: _currentIndex, children: pages),
+        ),
+      ),
+      bottomNavigationBar: isMobile
+          ? NavigationBar(
+              selectedIndex: _currentIndex,
+              onDestinationSelected: (i) => setState(() => _currentIndex = i),
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.chat_bubble_outline),
+                  selectedIcon: Icon(Icons.chat_bubble),
+                  label: 'AI Chat',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.picture_as_pdf_outlined),
+                  selectedIcon: Icon(Icons.picture_as_pdf),
+                  label: 'PDFs',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.summarize_outlined),
+                  selectedIcon: Icon(Icons.summarize),
+                  label: 'Summary',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.quiz_outlined),
+                  selectedIcon: Icon(Icons.quiz),
+                  label: 'Practice',
+                ),
+              ],
+            )
+          : null,
+    );
+  }
+
+  Widget _buildWebTab(int index, IconData icon, String label) {
+    final selected = _currentIndex == index;
+    final color = selected
+        ? Theme.of(context).colorScheme.primary
+        : Theme.of(context).colorScheme.onSurfaceVariant;
+    return InkWell(
+      onTap: () => setState(() => _currentIndex = index),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(
+              color: selected ? color : Colors.transparent,
+              width: 2.5,
+            ),
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, size: 18, color: color),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                color: color,
+                fontWeight: selected ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildChatTab() {
+    return Column(
+      children: [
+        if (documents.isEmpty)
+          MaterialBanner(
+            content: const Text(
+              'Upload a PDF in the "PDFs" tab first to ask AI questions from your notes!',
+            ),
+            actions: [
+              TextButton(
+                onPressed: _pickAndUploadPdf,
+                child: const Text('Upload PDF'),
+              ),
+            ],
+          ),
+        Expanded(
+          child: messages.isEmpty
+              ? const Center(
+                  child: Text('Ask any question from your uploaded notes!'),
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: messages.length,
+                  itemBuilder: (ctx, i) {
+                    final m = messages[i];
+                    final isUser = m['role'] == 'user';
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        mainAxisAlignment: isUser
+                            ? MainAxisAlignment.end
+                            : MainAxisAlignment.start,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (!isUser) ...[
+                            CircleAvatar(
+                              radius: 16,
+                              backgroundColor: Colors.deepPurple.withValues(alpha: 0.12),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.asset(
+                                  'assets/images/logo.png',
+                                  width: 24,
+                                  height: 24,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.all(14),
+                              constraints: const BoxConstraints(maxWidth: 620),
+                              decoration: BoxDecoration(
+                                color: isUser
+                                    ? Colors.indigo
+                                    : Theme.of(context)
+                                        .colorScheme
+                                        .surfaceContainerHighest,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: SelectableText(
+                                m['content'] ?? '',
+                                style: TextStyle(
+                                  color: isUser ? Colors.white : null,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (isUser) ...[
+                            const SizedBox(width: 8),
+                            CircleAvatar(
+                              radius: 16,
+                              backgroundColor: const Color(0xFF4F46E5),
+                              child: Text(
+                                userInitial,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+        if (sendingChat) const LinearProgressIndicator(),
+        Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              IconButton.filledTonal(
+                tooltip: isListening ? 'Stop Listening' : 'Voice Question',
+                icon: Icon(
+                  isListening ? Icons.mic : Icons.mic_none,
+                  color: isListening ? Colors.red : null,
+                ),
+                onPressed: _toggleVoice,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _chatController,
+                  onSubmitted: (_) => _sendChat(),
+                  decoration: const InputDecoration(
+                    hintText: 'Ask from your notes (or tap mic)...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton.filled(
+                icon: const Icon(Icons.send),
+                onPressed: _sendChat,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildPdfTab() {
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FilledButton.icon(
+            onPressed: uploadingPdf ? null : _pickAndUploadPdf,
+            icon: const Icon(Icons.upload_file),
+            label: Text(
+              uploadingPdf ? 'Extracting text...' : 'Upload Lecture PDF',
+            ),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: documents.isEmpty
+                ? const Center(child: Text('No PDFs uploaded yet.'))
+                : ListView.builder(
+                    itemCount: documents.length,
+                    itemBuilder: (ctx, i) {
+                      final doc = documents[i];
+                      return Card(
+                        child: ListTile(
+                          leading: const Icon(
+                            Icons.picture_as_pdf,
+                            color: Colors.redAccent,
+                          ),
+                          title: Text(doc['filename']),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSummaryTab() {
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FilledButton.icon(
+            onPressed: loadingSummary ? null : _generateSummary,
+            icon: const Icon(Icons.auto_awesome),
+            label: Text(
+              loadingSummary ? 'Generating...' : 'Generate Exam Summary',
+            ),
+          ),
+          const SizedBox(height: 16),
+          Expanded(
+            child: loadingSummary
+                ? const Center(child: CircularProgressIndicator())
+                : summaryText == null
+                    ? const Center(
+                        child: Text(
+                          'Tap "Generate Exam Summary" to summarize your PDFs!',
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: SelectableText(summaryText!),
+                          ),
+                        ),
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPracticeTab() {
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              FilledButton.icon(
+                onPressed: loadingQuiz ? null : _loadMcqQuiz,
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('Generate MCQ Quiz'),
+              ),
+              OutlinedButton.icon(
+                onPressed: loadingQuiz ? null : _loadEssayQuestions,
+                icon: const Icon(Icons.edit_note),
+                label: const Text('Short-Answer / Essay Practice'),
+              ),
+            ],
+          ),
+          if (pastScores.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Wrap(
+              spacing: 8,
+              children: pastScores.reversed.take(5).map((s) {
+                return Chip(
+                  avatar: const Icon(Icons.star, size: 16, color: Colors.amber),
+                  label: Text(
+                    '${s['quiz_type'].toString().toUpperCase()}: ${s['score']}/${s['total']}',
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+          const SizedBox(height: 20),
+          if (loadingQuiz) const Center(child: CircularProgressIndicator()),
+          if (mcqQuestions.isNotEmpty) ...[
+            const Text(
+              'MCQ Quiz',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            ...List.generate(mcqQuestions.length, (i) {
+              final q = mcqQuestions[i];
+              final options = List<String>.from(q['options'] ?? []);
+              return Card(
+                margin: const EdgeInsets.only(bottom: 12),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${i + 1}. ${q['question']}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      ...options.map((opt) {
+                        final selected = selectedMcqAnswers[i] == opt;
+                        final isCorrect = opt == q['correct_answer'];
+                        return ListTile(
+                          dense: true,
+                          leading: Icon(
+                            selected
+                                ? Icons.radio_button_checked
+                                : Icons.radio_button_unchecked,
+                            color: mcqSubmitted
+                                ? (isCorrect
+                                    ? Colors.green
+                                    : (selected ? Colors.red : null))
+                                : null,
+                          ),
+                          title: Text(opt),
+                          onTap: mcqSubmitted
+                              ? null
+                              : () =>
+                                  setState(() => selectedMcqAnswers[i] = opt),
+                        );
+                      }),
+                      if (mcqSubmitted)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Text(
+                            'Answer: ${q['correct_answer']} — ${q['explanation']}',
+                            style: const TextStyle(
+                              color: Colors.green,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            }),
+            if (!mcqSubmitted)
+              FilledButton(
+                onPressed: _submitMcqQuiz,
+                child: const Text('Submit & Save Score'),
+              ),
+          ],
+          if (essayQuestions.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            const Text(
+              'Short-Answer & Essay Practice',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 10),
+            ...List.generate(essayQuestions.length, (i) {
+              final q = essayQuestions[i];
+              final grade = essayGrades[i];
+              return Card(
+                margin: const EdgeInsets.only(bottom: 14),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${i + 1}. ${q['question']}',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: essayControllers[i],
+                        maxLines: 4,
+                        decoration: const InputDecoration(
+                          hintText: 'Write your answer here...',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      FilledButton.tonal(
+                        onPressed: () => _gradeEssay(i),
+                        child: const Text('Check & Grade with AI'),
+                      ),
+                      if (grade != null) ...[
+                        const SizedBox(height: 10),
+                        Text(
+                          'Score: ${grade['score']}/10',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.indigo,
+                          ),
+                        ),
+                        Text(grade['feedback'] ?? ''),
+                      ],
+                    ],
+                  ),
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
+    );
+  }
+}

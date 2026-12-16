@@ -1,18 +1,34 @@
 import json
 import os
 from dotenv import load_dotenv
+from fastapi import HTTPException
 from google import genai
 from google.genai import types
+from google.genai.errors import APIError
 
 load_dotenv()
 client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
-MODEL_NAME = "gemini-2.5-flash"
+MODEL_NAME = "gemini-3.5-flash-lite"
+
+
+def _call_gemini(contents, config=None):
+    """Gemini API call කරලා 503/rate-limit ආවොත් clean JSON error එකක් දෙනවා."""
+    try:
+        return client.models.generate_content(
+            model=MODEL_NAME,
+            contents=contents,
+            config=config,
+        )
+    except APIError as e:
+        raise HTTPException(
+            status_code=503,
+            detail="AI is temporarily busy. Please try again in a few seconds.",
+        ) from e
 
 
 def extract_text_from_scanned_pdf(pdf_bytes: bytes) -> str:
     """Get text from a scanned/image based PDF using Gemini Vision."""
-    response = client.models.generate_content(
-        model=MODEL_NAME,
+    response = _call_gemini(
         contents=[
             types.Part.from_bytes(data=pdf_bytes, mime_type="application/pdf"),
             "Extract all text from this PDF accurately, page by page. "
@@ -54,7 +70,7 @@ def ask_study_assistant(question: str, context: str, chat_history: list) -> str:
         f"### STUDENT QUESTION:\n{question}"
     )
 
-    response = client.models.generate_content(model=MODEL_NAME, contents=prompt)
+    response = _call_gemini(contents=prompt)
     return response.text or "Sorry, I couldn't generate a response."
 
 
@@ -65,7 +81,7 @@ def generate_summary(full_text: str) -> str:
         "Highlight key definitions, formulas, and important concepts, and include [Page X] references.\n\n"
         f"### STUDY NOTES:\n{full_text[:15000]}"
     )
-    response = client.models.generate_content(model=MODEL_NAME, contents=prompt)
+    response = _call_gemini(contents=prompt)
     return response.text or "Could not generate summary."
 
 def generate_mcq_quiz(full_text: str) -> list:
@@ -77,8 +93,7 @@ def generate_mcq_quiz(full_text: str) -> list:
         "'correct_answer' (string matching one option), and 'explanation' (string).\n\n"
         f"### STUDY NOTES:\n{full_text[:15000]}"
     )
-    response = client.models.generate_content(
-        model=MODEL_NAME,
+    response = _call_gemini(
         contents=prompt,
         config=types.GenerateContentConfig(response_mime_type="application/json")
     )
@@ -93,8 +108,7 @@ def generate_essay_questions(full_text: str) -> list:
         "'question' (string) and 'model_answer' (string).\n\n"
         f"### STUDY NOTES:\n{full_text[:15000]}"
     )
-    response = client.models.generate_content(
-        model=MODEL_NAME,
+    response = _call_gemini(
         contents=prompt,
         config=types.GenerateContentConfig(response_mime_type="application/json")
     )
@@ -110,8 +124,7 @@ def grade_essay_answer(question: str, model_answer: str, user_answer: str) -> di
         f"Model Answer: {model_answer}\n"
         f"Student Answer: {user_answer}"
     )
-    response = client.models.generate_content(
-        model=MODEL_NAME,
+    response = _call_gemini(
         contents=prompt,
         config=types.GenerateContentConfig(response_mime_type="application/json")
     )
