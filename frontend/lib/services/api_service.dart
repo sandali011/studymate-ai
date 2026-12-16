@@ -182,6 +182,18 @@ class ApiService {
     }
   }
 
+  static Future<bool> deleteDocument(int subjectId, int documentId) async {
+    try {
+      final res = await http.delete(
+        Uri.parse('$baseUrl/subjects/$subjectId/documents/$documentId'),
+        headers: await _authHeaders(),
+      );
+      return res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
   // --- AI CHAT & SUMMARY ---
   static Future<List<dynamic>> getMessages(int subjectId) async {
     try {
@@ -196,12 +208,17 @@ class ApiService {
 
   static Future<Map<String, dynamic>?> sendMessage(
     int subjectId,
-    String question,
-  ) async {
+    String question, {
+    List<int>? documentIds,
+  }) async {
     final res = await http.post(
       Uri.parse('$baseUrl/subjects/$subjectId/chat'),
       headers: await _authHeaders(json: true),
-      body: jsonEncode({'question': question}),
+      body: jsonEncode({
+        'question': question,
+        if (documentIds != null && documentIds.isNotEmpty)
+          'document_ids': documentIds,
+      }),
     );
     if (res.statusCode == 200) return jsonDecode(res.body);
     try {
@@ -213,10 +230,17 @@ class ApiService {
     }
   }
 
-  static Future<String> getSummary(int subjectId) async {
+  static Future<String> getSummary(
+    int subjectId, {
+    List<int>? documentIds,
+  }) async {
     final res = await http.post(
       Uri.parse('$baseUrl/subjects/$subjectId/summary'),
-      headers: await _authHeaders(),
+      headers: await _authHeaders(json: true),
+      body: jsonEncode({
+        if (documentIds != null && documentIds.isNotEmpty)
+          'document_ids': documentIds,
+      }),
     );
     if (res.statusCode == 200) {
       return jsonDecode(res.body)['summary'] ?? '';
@@ -231,10 +255,17 @@ class ApiService {
   }
 
   // --- QUIZ & ESSAY PRACTICE ---
-  static Future<List<dynamic>> generateMcqQuiz(int subjectId) async {
+  static Future<List<dynamic>> generateMcqQuiz(
+    int subjectId, {
+    List<int>? documentIds,
+  }) async {
     final res = await http.post(
       Uri.parse('$baseUrl/subjects/$subjectId/quiz/mcq'),
-      headers: await _authHeaders(),
+      headers: await _authHeaders(json: true),
+      body: jsonEncode({
+        if (documentIds != null && documentIds.isNotEmpty)
+          'document_ids': documentIds,
+      }),
     );
     if (res.statusCode == 200) {
       return jsonDecode(res.body)['questions'] ?? [];
@@ -248,10 +279,17 @@ class ApiService {
     }
   }
 
-  static Future<List<dynamic>> generateEssayQuestions(int subjectId) async {
+  static Future<List<dynamic>> generateEssayQuestions(
+    int subjectId, {
+    List<int>? documentIds,
+  }) async {
     final res = await http.post(
       Uri.parse('$baseUrl/subjects/$subjectId/quiz/essay'),
-      headers: await _authHeaders(),
+      headers: await _authHeaders(json: true),
+      body: jsonEncode({
+        if (documentIds != null && documentIds.isNotEmpty)
+          'document_ids': documentIds,
+      }),
     );
     if (res.statusCode == 200) {
       return jsonDecode(res.body)['questions'] ?? [];

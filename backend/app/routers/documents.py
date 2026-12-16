@@ -67,3 +67,27 @@ def list_documents(
         raise HTTPException(status_code=404, detail="Subject not found")
 
     return db.query(Document).filter(Document.subject_id == subject_id).all()
+
+@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_document(
+    subject_id: int,
+    document_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    subject = db.query(Subject).filter(
+        Subject.id == subject_id,
+        Subject.user_id == current_user.id
+    ).first()
+    if not subject:
+        raise HTTPException(status_code=404, detail="Subject not found")
+
+    doc = db.query(Document).filter(
+        Document.id == document_id,
+        Document.subject_id == subject_id
+    ).first()
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    db.delete(doc)
+    db.commit()

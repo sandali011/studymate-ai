@@ -1,3 +1,4 @@
+from typing import List, Optional
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 class UserCreate(BaseModel):
@@ -48,8 +49,12 @@ class DocumentResponse(BaseModel):
 
     class Config:
         from_attributes = True
+class DocumentFilterRequest(BaseModel):
+    document_ids: Optional[List[int]] = None
+
 class ChatRequest(BaseModel):
     question: str = Field(min_length=1)
+    document_ids: Optional[List[int]] = None
 
 class MessageResponse(BaseModel):
     id: int
