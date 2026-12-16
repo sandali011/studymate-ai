@@ -59,35 +59,69 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _showAddDialog() async {
     final controller = TextEditingController();
-    final created = await showDialog<bool>(
+    bool isSaving = false;
+    final created = await showDialog<Map<String, dynamic>?>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New Study Subject'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            hintText: 'e.g. DBMS, Software QA, Maths',
-            border: OutlineInputBorder(),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('New Study Subject'),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            enabled: !isSaving,
+            decoration: const InputDecoration(
+              hintText: 'e.g. DBMS, Software QA, Maths',
+              border: OutlineInputBorder(),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: isSaving ? null : () => Navigator.pop(ctx, null),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: isSaving
+                  ? null
+                  : () async {
+                      final name = controller.text.trim();
+                      if (name.isEmpty) return;
+                      setDialogState(() => isSaving = true);
+                      final sub = await ApiService.createSubject(name);
+                      if (ctx.mounted) Navigator.pop(ctx, sub);
+                    },
+              child: isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text('Create'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              if (controller.text.trim().isEmpty) return;
-              final ok = await ApiService.createSubject(controller.text.trim());
-              if (ctx.mounted) Navigator.pop(ctx, ok);
-            },
-            child: const Text('Create'),
-          ),
-        ],
       ),
     );
-    if (created == true) _loadSubjects();
+    if (created != null && mounted) {
+      setState(() => subjects.add(created));
+    }
+  }
+
+  Future<void> _deleteSubjectOptimistic(int index) async {
+    final removed = subjects[index];
+    setState(() => subjects.removeAt(index));
+    final ok = await ApiService.deleteSubject(removed['id']);
+    if (!ok && mounted) {
+      setState(() => subjects.insert(index, removed));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not delete subject. Please try again.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   @override
@@ -291,12 +325,8 @@ class _HomeScreenState extends State<HomeScreen>
                                               Icons.delete_outline,
                                               color: Colors.redAccent,
                                             ),
-                                            onPressed: () async {
-                                              await ApiService.deleteSubject(
-                                                s['id'],
-                                              );
-                                              _loadSubjects();
-                                            },
+                                            onPressed: () =>
+                                                _deleteSubjectOptimistic(i),
                                           ),
                                         ],
                                       ),

@@ -2,7 +2,7 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.db.database import get_db
-from app.db.models import Subject, User
+from app.db.models import Subject, User, Document, Message, QuizResult
 from app.schemas import SubjectCreate, SubjectResponse
 from app.core.security import get_current_user
 
@@ -40,5 +40,9 @@ def delete_subject(
     ).first()
     if not subject:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Subject not found")
+    # Clean up related child records before deleting the subject
+    db.query(Document).filter(Document.subject_id == subject_id).delete()
+    db.query(Message).filter(Message.subject_id == subject_id).delete()
+    db.query(QuizResult).filter(QuizResult.subject_id == subject_id).delete()
     db.delete(subject)
     db.commit()

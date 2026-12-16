@@ -115,16 +115,17 @@ class ApiService {
     return [];
   }
 
-  static Future<bool> createSubject(String name) async {
+  static Future<Map<String, dynamic>?> createSubject(String name) async {
     try {
       final res = await http.post(
         Uri.parse('$baseUrl/subjects/'),
         headers: await _authHeaders(json: true),
         body: jsonEncode({'name': name}),
       );
-      return res.statusCode == 201;
+      if (res.statusCode == 201) return jsonDecode(res.body);
+      return null;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
