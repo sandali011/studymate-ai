@@ -4,9 +4,12 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  // Chrome Web: http://127.0.0.1:8000 | Android Emulator: http://10.0.2.2:8000
-  static String get baseUrl =>
-      kIsWeb ? 'http://127.0.0.1:8000' : 'http://10.0.2.2:8000';
+  // Production: pass --dart-define=API_URL=https://your-backend.onrender.com
+  // Local Web: http://127.0.0.1:8000 | Android Emulator: http://10.0.2.2:8000
+  static const String _envUrl = String.fromEnvironment('API_URL');
+  static String get baseUrl => _envUrl.isNotEmpty
+      ? _envUrl
+      : (kIsWeb ? 'http://127.0.0.1:8000' : 'http://10.0.2.2:8000');
 
   static Future<void> saveToken(String token) async {
     final prefs = await SharedPreferences.getInstance();
