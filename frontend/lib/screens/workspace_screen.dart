@@ -18,6 +18,7 @@ class WorkspaceScreen extends StatefulWidget {
 }
 
 class _WorkspaceScreenState extends State<WorkspaceScreen> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   int _currentIndex = 0;
 
   // Documents & Chat state
@@ -337,17 +338,43 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isMobile = MediaQuery.of(context).size.width < 700;
+    final width = MediaQuery.of(context).size.width;
+    final isWide = width >= 850;
+    final isMobile = width < 700;
+
     final pages = [
       _buildChatTab(),
-      _buildPdfTab(),
       _buildSummaryTab(),
       _buildPracticeTab(),
     ];
 
+    final activeSourceLabel = documents.isEmpty
+        ? 'Sources (0)'
+        : (selectedDocIds.isEmpty
+            ? 'All PDFs (${documents.length})'
+            : '${selectedDocIds.length}/${documents.length} PDFs');
+
     return Scaffold(
+      key: _scaffoldKey,
+      endDrawer: isWide
+          ? null
+          : Drawer(
+              width: 310,
+              child: SafeArea(child: _buildSourcesPanel(isDrawer: true)),
+            ),
       appBar: AppBar(
         title: Text(widget.subjectName),
+        actions: [
+          if (!isWide)
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: FilledButton.tonalIcon(
+                onPressed: () => _scaffoldKey.currentState?.openEndDrawer(),
+                icon: const Icon(Icons.folder_copy_outlined, size: 18),
+                label: Text(activeSourceLabel),
+              ),
+            ),
+        ],
         bottom: isMobile
             ? null
             : PreferredSize(
@@ -356,19 +383,39 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     _buildWebTab(0, Icons.chat_bubble_outline, 'AI Chat'),
-                    _buildWebTab(1, Icons.picture_as_pdf_outlined, 'PDFs'),
-                    _buildWebTab(2, Icons.summarize_outlined, 'Summary'),
-                    _buildWebTab(3, Icons.quiz_outlined, 'Practice & Quiz'),
+                    _buildWebTab(1, Icons.summarize_outlined, 'Summary'),
+                    _buildWebTab(2, Icons.quiz_outlined, 'Practice & Quiz'),
                   ],
                 ),
               ),
       ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 950),
-          child: IndexedStack(index: _currentIndex, children: pages),
-        ),
-      ),
+      body: isWide
+          ? Row(
+              children: [
+                SizedBox(
+                  width: 300,
+                  child: _buildSourcesPanel(isDrawer: false),
+                ),
+                VerticalDivider(
+                  width: 1,
+                  color: Theme.of(context).dividerColor.withValues(alpha: 0.35),
+                ),
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 920),
+                      child: IndexedStack(index: _currentIndex, children: pages),
+                    ),
+                  ),
+                ),
+              ],
+            )
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: IndexedStack(index: _currentIndex, children: pages),
+              ),
+            ),
       bottomNavigationBar: isMobile
           ? NavigationBar(
               selectedIndex: _currentIndex,
@@ -378,11 +425,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   icon: Icon(Icons.chat_bubble_outline),
                   selectedIcon: Icon(Icons.chat_bubble),
                   label: 'AI Chat',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.picture_as_pdf_outlined),
-                  selectedIcon: Icon(Icons.picture_as_pdf),
-                  label: 'PDFs',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.summarize_outlined),
@@ -397,6 +439,157 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               ],
             )
           : null,
+    );
+  }
+
+  Widget _buildSourcesPanel({required bool isDrawer}) {
+    final isAll = selectedDocIds.isEmpty;
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Container(
+      color: colorScheme.surfaceContainerLow,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 12, 10),
+            child: Row(
+              children: [
+                const Icon(Icons.folder_copy, color: Colors.indigo, size: 22),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Sources (${documents.length})',
+                    style: const TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                if (isDrawer)
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: FilledButton.icon(
+              onPressed: uploadingPdf ? null : _pickAndUploadPdf,
+              icon: uploadingPdf
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.upload_file, size: 18),
+              label: Text(
+                uploadingPdf ? 'Extracting text...' : 'Upload PDF(s)',
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          if (documents.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: ListTile(
+                dense: true,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                tileColor: isAll
+                    ? colorScheme.primaryContainer.withValues(alpha: 0.6)
+                    : null,
+                leading: Checkbox(
+                  value: isAll,
+                  onChanged: (_) => setState(() => selectedDocIds.clear()),
+                ),
+                title: const Text(
+                  'All PDFs',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  isAll
+                      ? 'Using all ${documents.length} PDF(s)'
+                      : '${selectedDocIds.length} of ${documents.length} selected',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                onTap: () => setState(() => selectedDocIds.clear()),
+              ),
+            ),
+          const Divider(height: 16),
+          Expanded(
+            child: documents.isEmpty
+                ? const Center(
+                    child: Padding(
+                      padding: EdgeInsets.all(20),
+                      child: Text(
+                        'No PDFs yet.\nTap "Upload PDF(s)" to add lecture notes or past papers.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey),
+                      ),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    itemCount: documents.length,
+                    itemBuilder: (ctx, i) {
+                      final doc = documents[i];
+                      final id = doc['id'] as int;
+                      final selected = selectedDocIds.contains(id);
+                      return Card(
+                        elevation: selected ? 2 : 0,
+                        color: selected
+                            ? colorScheme.primaryContainer.withValues(alpha: 0.45)
+                            : colorScheme.surface,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.only(left: 4, right: 4),
+                          leading: Checkbox(
+                            value: selected,
+                            onChanged: (val) => setState(() {
+                              if (val == true) {
+                                selectedDocIds.add(id);
+                              } else {
+                                selectedDocIds.remove(id);
+                              }
+                            }),
+                          ),
+                          title: Text(
+                            doc['filename'],
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13),
+                          ),
+                          trailing: IconButton(
+                            tooltip: 'Delete PDF',
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              size: 18,
+                              color: Colors.redAccent,
+                            ),
+                            onPressed: () => _deleteDocOptimistic(i),
+                          ),
+                          onTap: () => setState(() {
+                            if (selected) {
+                              selectedDocIds.remove(id);
+                            } else {
+                              selectedDocIds.add(id);
+                            }
+                          }),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -434,74 +627,13 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
-  Widget _buildSourceSelectorBar() {
-    if (documents.isEmpty) return const SizedBox.shrink();
-    final isAll = selectedDocIds.isEmpty;
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Theme.of(context)
-            .colorScheme
-            .surfaceContainerLow
-            .withValues(alpha: 0.7),
-        border: Border(
-          bottom: BorderSide(
-            color: Theme.of(context).dividerColor.withValues(alpha: 0.3),
-          ),
-        ),
-      ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            const Icon(Icons.filter_list, size: 18, color: Colors.indigo),
-            const SizedBox(width: 8),
-            FilterChip(
-              label: Text('All PDFs (${documents.length})'),
-              selected: isAll,
-              onSelected: (_) => setState(() => selectedDocIds.clear()),
-            ),
-            const SizedBox(width: 8),
-            ...documents.map((doc) {
-              final id = doc['id'] as int;
-              final selected = selectedDocIds.contains(id);
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilterChip(
-                  avatar: const Icon(
-                    Icons.picture_as_pdf,
-                    size: 16,
-                    color: Colors.redAccent,
-                  ),
-                  label: Text(
-                    doc['filename'],
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  selected: selected,
-                  onSelected: (val) => setState(() {
-                    if (val) {
-                      selectedDocIds.add(id);
-                    } else {
-                      selectedDocIds.remove(id);
-                    }
-                  }),
-                ),
-              );
-            }),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildChatTab() {
     return Column(
       children: [
         if (documents.isEmpty)
           MaterialBanner(
             content: const Text(
-              'Upload a PDF in the "PDFs" tab first to ask AI questions from your notes!',
+              'Upload a PDF in the Sources panel first to ask AI questions from your notes!',
             ),
             actions: [
               TextButton(
@@ -510,7 +642,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               ),
             ],
           ),
-        _buildSourceSelectorBar(),
         Expanded(
           child: messages.isEmpty
               ? const Center(
@@ -622,184 +753,77 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     );
   }
 
-  Widget _buildPdfTab() {
+  Widget _buildSummaryTab() {
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: 12,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              FilledButton.icon(
-                onPressed: uploadingPdf ? null : _pickAndUploadPdf,
-                icon: const Icon(Icons.upload_file),
-                label: Text(
-                  uploadingPdf
-                      ? 'Extracting text...'
-                      : 'Upload PDF(s) (1 or Multiple)',
-                ),
-              ),
-              if (documents.isNotEmpty)
-                Text(
-                  selectedDocIds.isEmpty
-                      ? 'Active: All ${documents.length} PDF(s)'
-                      : 'Active: ${selectedDocIds.length} selected PDF(s)',
-                  style: TextStyle(
-                    color: Theme.of(context).colorScheme.primary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-            ],
+          FilledButton.icon(
+            onPressed: loadingSummary ? null : _generateSummary,
+            icon: const Icon(Icons.auto_awesome),
+            label: Text(
+              loadingSummary
+                  ? 'Generating...'
+                  : (selectedDocIds.isEmpty
+                      ? 'Generate Summary (All PDFs)'
+                      : 'Generate Summary (${selectedDocIds.length} Selected)'),
+            ),
           ),
           const SizedBox(height: 16),
           Expanded(
-            child: documents.isEmpty
-                ? const Center(child: Text('No PDFs uploaded yet.'))
-                : ListView.builder(
-                    itemCount: documents.length,
-                    itemBuilder: (ctx, i) {
-                      final doc = documents[i];
-                      final id = doc['id'] as int;
-                      final isSelected = selectedDocIds.contains(id);
-                      return Card(
-                        child: ListTile(
-                          leading: Checkbox(
-                            value: isSelected,
-                            onChanged: (val) => setState(() {
-                              if (val == true) {
-                                selectedDocIds.add(id);
-                              } else {
-                                selectedDocIds.remove(id);
-                              }
-                            }),
-                          ),
-                          title: Row(
-                            children: [
-                              const Icon(
-                                Icons.picture_as_pdf,
-                                size: 20,
-                                color: Colors.redAccent,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  doc['filename'],
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                          subtitle: Text(
-                            selectedDocIds.isEmpty
-                                ? 'Included (All PDFs mode)'
-                                : (isSelected
-                                    ? 'Selected for AI Chat / Summary / Quiz'
-                                    : 'Not selected'),
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          trailing: IconButton(
-                            tooltip: 'Delete PDF',
-                            icon: const Icon(
-                              Icons.delete_outline,
-                              color: Colors.redAccent,
-                            ),
-                            onPressed: () => _deleteDocOptimistic(i),
+            child: loadingSummary
+                ? const Center(child: CircularProgressIndicator())
+                : summaryText == null
+                    ? const Center(
+                        child: Text(
+                          'Select PDFs in the Sources sidebar and tap "Generate Summary"!',
+                        ),
+                      )
+                    : SingleChildScrollView(
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(20),
+                            child: SelectableText(summaryText!),
                           ),
                         ),
-                      );
-                    },
-                  ),
+                      ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildSummaryTab() {
-    return Column(
-      children: [
-        _buildSourceSelectorBar(),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                FilledButton.icon(
-                  onPressed: loadingSummary ? null : _generateSummary,
-                  icon: const Icon(Icons.auto_awesome),
-                  label: Text(
-                    loadingSummary
-                        ? 'Generating...'
-                        : (selectedDocIds.isEmpty
-                            ? 'Generate Summary (All PDFs)'
-                            : 'Generate Summary (${selectedDocIds.length} Selected)'),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Expanded(
-                  child: loadingSummary
-                      ? const Center(child: CircularProgressIndicator())
-                      : summaryText == null
-                          ? const Center(
-                              child: Text(
-                                'Select 1, multiple, or All PDFs above and tap "Generate Summary"!',
-                              ),
-                            )
-                          : SingleChildScrollView(
-                              child: Card(
-                                child: Padding(
-                                  padding: const EdgeInsets.all(20),
-                                  child: SelectableText(summaryText!),
-                                ),
-                              ),
-                            ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
   Widget _buildPracticeTab() {
-    return Column(
-      children: [
-        _buildSourceSelectorBar(),
-        Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 12,
-                  runSpacing: 12,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: loadingQuiz ? null : _loadMcqQuiz,
-                      icon: const Icon(Icons.check_circle_outline),
-                      label: Text(
-                        selectedDocIds.isEmpty
-                            ? 'Generate MCQ Quiz (All PDFs)'
-                            : 'Generate MCQ Quiz (${selectedDocIds.length} PDFs)',
-                      ),
-                    ),
-                    OutlinedButton.icon(
-                      onPressed: loadingQuiz ? null : _loadEssayQuestions,
-                      icon: const Icon(Icons.edit_note),
-                      label: Text(
-                        selectedDocIds.isEmpty
-                            ? 'Short-Answer / Essay (All PDFs)'
-                            : 'Short-Answer / Essay (${selectedDocIds.length} PDFs)',
-                      ),
-                    ),
-                  ],
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            children: [
+              FilledButton.icon(
+                onPressed: loadingQuiz ? null : _loadMcqQuiz,
+                icon: const Icon(Icons.check_circle_outline),
+                label: Text(
+                  selectedDocIds.isEmpty
+                      ? 'Generate MCQ Quiz (All PDFs)'
+                      : 'Generate MCQ Quiz (${selectedDocIds.length} PDFs)',
                 ),
+              ),
+              OutlinedButton.icon(
+                onPressed: loadingQuiz ? null : _loadEssayQuestions,
+                icon: const Icon(Icons.edit_note),
+                label: Text(
+                  selectedDocIds.isEmpty
+                      ? 'Short-Answer / Essay (All PDFs)'
+                      : 'Short-Answer / Essay (${selectedDocIds.length} PDFs)',
+                ),
+              ),
+            ],
+          ),
           if (pastScores.isNotEmpty) ...[
             const SizedBox(height: 16),
             Wrap(
@@ -935,9 +959,6 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ],
         ],
       ),
-    ),
-        ),
-      ],
     );
   }
 }
