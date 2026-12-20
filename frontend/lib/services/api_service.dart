@@ -24,10 +24,25 @@ class ApiService {
   }
 
   static Future<String> getUserInitial() async {
+    final name = await getUserDisplayName();
+    return name.isNotEmpty ? name[0].toUpperCase() : 'U';
+  }
+
+  static Future<String> getUserDisplayName() async {
     final prefs = await SharedPreferences.getInstance();
-    final name = prefs.getString('user_name') ?? prefs.getString('user_email') ?? '';
-    final trimmed = name.trim();
-    return trimmed.isNotEmpty ? trimmed[0].toUpperCase() : 'U';
+    final savedName = prefs.getString('user_name')?.trim() ?? '';
+    if (savedName.isNotEmpty) {
+      return savedName.split(RegExp(r'\s+')).first;
+    }
+    final email = prefs.getString('user_email')?.trim() ?? '';
+    if (email.contains('@')) {
+      final raw = email.split('@').first.replaceAll(RegExp(r'[._0-9]+'), ' ').trim();
+      if (raw.isNotEmpty) {
+        final first = raw.split(RegExp(r'\s+')).first;
+        return first[0].toUpperCase() + first.substring(1);
+      }
+    }
+    return 'Learner';
   }
 
   static Future<void> logout() async {
