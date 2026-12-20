@@ -398,6 +398,44 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
   }
 
+  Future<void> _confirmClearSubjectScores() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('Clear Subject Scores?'),
+        content: Text(
+          'Clear all saved quiz scores for "${widget.subjectName}"?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final prev = List<dynamic>.from(pastScores);
+    setState(() => pastScores = []);
+    final ok = await ApiService.clearSubjectScores(widget.subjectId);
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => pastScores = prev);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not clear scores.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final width = MediaQuery.of(context).size.width;
@@ -1367,11 +1405,25 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           ),
           if (pastScores.isNotEmpty) ...[
             const SizedBox(height: 16),
-            const Text(
-              'Recent Scores',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Recent Scores',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+                ),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.redAccent,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _confirmClearSubjectScores,
+                  icon: const Icon(Icons.delete_sweep_rounded, size: 16),
+                  label: const Text('Clear', style: TextStyle(fontSize: 12.5)),
+                ),
+              ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Wrap(
               spacing: 8,
               runSpacing: 8,

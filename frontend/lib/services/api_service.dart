@@ -366,4 +366,39 @@ class ApiService {
     } catch (_) {}
     return [];
   }
+
+  static Future<List<dynamic>> getAllScores() async {
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/quiz/scores'),
+        headers: await _authHeaders(),
+      );
+      if (res.statusCode == 200) return jsonDecode(res.body);
+    } catch (_) {}
+    return [];
+  }
+
+  static Future<bool> clearSubjectScores(int subjectId) async {
+    try {
+      final res = await http.delete(
+        Uri.parse('$baseUrl/subjects/$subjectId/quiz/scores'),
+        headers: await _authHeaders(),
+      );
+      return res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> clearAllScores() async {
+    try {
+      final res = await http.delete(
+        Uri.parse('$baseUrl/quiz/scores'),
+        headers: await _authHeaders(),
+      );
+      return res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
+  }
 }

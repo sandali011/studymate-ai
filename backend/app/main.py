@@ -5,8 +5,6 @@ from app.db.database import engine,Base
 from app.db import models
 from app.routers import auth, subjects, documents, chat, quiz
 
-from app.routers import auth, subjects, documents,chat
-
 
 Base.metadata.create_all(bind=engine)
 
@@ -22,9 +20,10 @@ app.add_middleware(
 
 app.include_router(auth.router)
 app.include_router(subjects.router)
-app.include_router(documents.router) 
+app.include_router(documents.router)
 app.include_router(chat.router)
 app.include_router(quiz.router)
+app.include_router(quiz.scores_router)
 
 @app.get("/")
 def health_check():

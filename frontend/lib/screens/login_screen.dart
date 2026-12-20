@@ -268,7 +268,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                             borderRadius:
                                                 BorderRadius.circular(24),
                                             child: Image.asset(
-                                              'assets/images/study_illustration.png',
+                                              'assets/images/study_illustration.jpg',
                                               height: 250,
                                             ),
                                           ),
@@ -324,7 +324,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                   ClipRRect(
                                     borderRadius: BorderRadius.circular(18),
                                     child: Image.asset(
-                                      'assets/images/study_illustration.png',
+                                      'assets/images/study_illustration.jpg',
                                       height: 130,
                                     ),
                                   ),

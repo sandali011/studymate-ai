@@ -79,6 +79,7 @@ class QuizScoreSave(BaseModel):
 
 class QuizScoreResponse(BaseModel):
     id: int
+    subject_id: int
     quiz_type: str
     score: int
     total: int

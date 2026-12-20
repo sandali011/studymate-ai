@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Body, Depends
+from fastapi import APIRouter, Body, Depends, status
 from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.db.models import QuizResult, Subject, User
@@ -9,6 +9,7 @@ from app.routers.chat import _get_subject_and_notes
 from app.services.ai_service import generate_mcq_quiz, generate_essay_questions, grade_essay_answer
 
 router = APIRouter(prefix="/subjects/{subject_id}/quiz", tags=["Quiz & Practice"])
+scores_router = APIRouter(prefix="/quiz", tags=["Quiz & Practice"])
 
 @router.post("/mcq")
 def get_mcq_quiz(
@@ -72,3 +73,36 @@ def get_quiz_scores(
         QuizResult.subject_id == subject_id,
         QuizResult.user_id == current_user.id
     ).all()
+
+@router.delete("/scores", status_code=status.HTTP_204_NO_CONTENT)
+def clear_subject_quiz_scores(
+    subject_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    db.query(QuizResult).filter(
+        QuizResult.subject_id == subject_id,
+        QuizResult.user_id == current_user.id
+    ).delete(synchronize_session=False)
+    db.commit()
+    return None
+
+@scores_router.get("/scores", response_model=List[QuizScoreResponse])
+def get_all_quiz_scores(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    return db.query(QuizResult).filter(
+        QuizResult.user_id == current_user.id
+    ).all()
+
+@scores_router.delete("/scores", status_code=status.HTTP_204_NO_CONTENT)
+def clear_all_quiz_scores(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    db.query(QuizResult).filter(
+        QuizResult.user_id == current_user.id
+    ).delete(synchronize_session=False)
+    db.commit()
+    return None

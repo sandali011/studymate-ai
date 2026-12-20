@@ -86,26 +86,73 @@ class _HomeScreenState extends State<HomeScreen>
 
   Future<void> _loadSubjectsAndStats() async {
     setState(() => isLoading = true);
-    final list = await ApiService.getSubjects();
+    final results = await Future.wait([
+      ApiService.getSubjects(),
+      ApiService.getAllScores(),
+    ]);
     if (!mounted) return;
+    final list = results[0];
+    final allScores = results[1];
+    final grouped = <int, List<dynamic>>{};
+    for (final sc in allScores) {
+      final sid = sc['subject_id'] as int?;
+      if (sid != null) {
+        grouped.putIfAbsent(sid, () => []).add(sc);
+      }
+    }
     setState(() {
       subjects = list;
+      subjectScores = grouped;
       isLoading = false;
     });
+  }
 
-    // Fetch quiz scores per subject in parallel (non-blocking for instant first render)
-    if (list.isNotEmpty) {
-      final results = await Future.wait(
-        list.map((s) async {
-          final id = s['id'] as int;
-          final scores = await ApiService.getScores(id);
-          return MapEntry(id, scores);
-        }),
+  Future<void> _confirmClearAllProgress() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Row(
+          children: [
+            Icon(Icons.refresh_rounded, color: Colors.redAccent),
+            SizedBox(width: 8),
+            Text('Clear Quiz Progress?'),
+          ],
+        ),
+        content: const Text(
+          'This will clear all saved MCQ & Essay scores and reset Avg Mastery & Quizzes to 0. Your subjects, PDFs, and chats will stay safe.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final prevScores = Map<int, List<dynamic>>.from(subjectScores);
+    setState(() => subjectScores = {});
+    final ok = await ApiService.clearAllScores();
+    if (!mounted) return;
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Quiz progress cleared!')),
       );
-      if (!mounted) return;
-      setState(() {
-        subjectScores = Map<int, List<dynamic>>.fromEntries(results);
-      });
+    } else {
+      setState(() => subjectScores = prevScores);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not clear progress. Please try again.'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
@@ -687,6 +734,27 @@ class _HomeScreenState extends State<HomeScreen>
         const SizedBox(height: 20),
 
         // Quick Stats Strip (3 Pastel / Luminous Glass Cards)
+        if (_totalQuizzes > 0)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _confirmClearAllProgress,
+                  icon: const Icon(Icons.delete_sweep_rounded, size: 16),
+                  label: const Text(
+                    'Clear Stats',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
         Row(
           children: [
             Expanded(
@@ -1028,11 +1096,26 @@ class _HomeScreenState extends State<HomeScreen>
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 100),
       children: [
-        Text(
-          'My Study Progress',
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'My Study Progress',
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+            ),
+            if (_totalQuizzes > 0)
+              TextButton.icon(
+                style: TextButton.styleFrom(foregroundColor: Colors.redAccent),
+                onPressed: _confirmClearAllProgress,
+                icon: const Icon(Icons.delete_sweep_rounded, size: 18),
+                label: const Text(
+                  'Reset Progress',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
               ),
+          ],
         ),
         const SizedBox(height: 4),
         Text(
