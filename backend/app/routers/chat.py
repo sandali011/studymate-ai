@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.db.models import Subject, Document, Message, User
@@ -69,6 +69,19 @@ def get_chat_history(
     if not subject:
         raise HTTPException(status_code=404, detail="Subject not found")
     return db.query(Message).filter(Message.subject_id == subject_id).order_by(Message.id).all()
+
+@router.delete("/messages", status_code=status.HTTP_204_NO_CONTENT)
+def clear_chat_history(
+    subject_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    subject = db.query(Subject).filter(Subject.id == subject_id, Subject.user_id == current_user.id).first()
+    if not subject:
+        raise HTTPException(status_code=404, detail="Subject not found")
+    db.query(Message).filter(Message.subject_id == subject_id).delete(synchronize_session=False)
+    db.commit()
+    return None
 
 @router.post("/summary", response_model=SummaryResponse)
 def get_subject_summary(

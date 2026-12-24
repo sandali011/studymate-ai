@@ -25,17 +25,38 @@ async def upload_document(
     if not subject:
         raise HTTPException(status_code=404, detail="Subject not found")
 
-    if not file.filename.lower().endswith(".pdf"):
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are allowed")
 
-    # 3. PDF file එක memory එකට කියවලා Page numbers එක්ක text ගන්නවා
+    # 3. PDF file size check & safe text extraction with Page numbers
     contents = await file.read()
-    reader = PdfReader(io.BytesIO(contents))
-    extracted_pages = []
-    for page_num, page in enumerate(reader.pages, start=1):
-        text = page.extract_text() or ""
-        if text.strip():
-            extracted_pages.append(f"[Page {page_num}]\n{text.strip()}")
+    if len(contents) == 0:
+        raise HTTPException(status_code=400, detail="Uploaded PDF file is empty")
+    if len(contents) > 4 * 1024 * 1024:
+        raise HTTPException(
+            status_code=400,
+            detail="PDF file is too large (max 4 MB per file). Please split or compress it.",
+        )
+
+    try:
+        reader = PdfReader(io.BytesIO(contents))
+        if reader.is_encrypted:
+            raise HTTPException(
+                status_code=400,
+                detail="Password-protected PDFs are not supported. Please unlock the PDF first.",
+            )
+        extracted_pages = []
+        for page_num, page in enumerate(reader.pages, start=1):
+            text = page.extract_text() or ""
+            if text.strip():
+                extracted_pages.append(f"[Page {page_num}]\n{text.strip()}")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail="Could not read this PDF. The file may be corrupted or invalid.",
+        ) from e
 
     full_text = "\n\n".join(extracted_pages)
     if not full_text:

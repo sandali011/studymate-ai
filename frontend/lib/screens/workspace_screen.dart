@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 import '../services/api_service.dart';
+import '../widgets/formatted_text.dart';
 import '../widgets/progress_ring.dart';
 
 class WorkspaceScreen extends StatefulWidget {
@@ -395,6 +396,44 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
       }
     } finally {
       if (mounted) setState(() => gradingEssay[index] = false);
+    }
+  }
+
+  Future<void> _confirmClearChat() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Text('Clear Chat History?'),
+        content: Text(
+          'Clear all AI chat messages in "${widget.subjectName}"? Your PDFs and quiz scores will stay safe.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Clear', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final prev = List<dynamic>.from(messages);
+    setState(() => messages = []);
+    final ok = await ApiService.clearMessages(widget.subjectId);
+    if (!mounted) return;
+    if (!ok) {
+      setState(() => messages = prev);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not clear chat.'),
+          backgroundColor: Colors.red,
+        ),
+      );
     }
   }
 
@@ -899,6 +938,27 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               ],
             ),
           ),
+        if (messages.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  onPressed: _confirmClearChat,
+                  icon: const Icon(Icons.delete_sweep_rounded, size: 16),
+                  label: const Text(
+                    'Clear Chat',
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: messages.isEmpty
               ? _buildAiTutorWelcome(isDark)
@@ -966,13 +1026,17 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                   bottomRight: Radius.circular(isUser ? 4 : 18),
                                 ),
                               ),
-                              child: SelectableText(
-                                m['content'] ?? '',
-                                style: TextStyle(
-                                  color: isUser ? Colors.white : null,
-                                  height: 1.45,
-                                ),
-                              ),
+                              child: isUser
+                                  ? SelectableText(
+                                      m['content'] ?? '',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        height: 1.45,
+                                      ),
+                                    )
+                                  : FormattedStudyText(
+                                      text: m['content'] ?? '',
+                                    ),
                             ),
                           ),
                           if (isUser) ...[
@@ -1352,9 +1416,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                                 ),
                                 const Divider(),
                                 const SizedBox(height: 6),
-                                SelectableText(
-                                  summaryText!,
-                                  style: const TextStyle(height: 1.55),
+                                FormattedStudyText(
+                                  text: summaryText!,
                                 ),
                               ],
                             ),

@@ -26,12 +26,20 @@ class _StudyMateAppState extends State<StudyMateApp> {
   }
 
   Future<void> _checkLogin() async {
-    final token = await ApiService.getToken();
+    final savedDark = await ApiService.getThemeIsDark();
+    final validSession = await ApiService.verifySession();
     if (!mounted) return;
     setState(() {
-      isLoggedIn = token != null;
+      isDark = savedDark;
+      isLoggedIn = validSession;
       checkingAuth = false;
     });
+  }
+
+  void _toggleTheme() {
+    final next = !isDark;
+    setState(() => isDark = next);
+    ApiService.setThemeIsDark(next);
   }
 
   ThemeData _buildLightTheme() {
@@ -145,12 +153,12 @@ class _StudyMateAppState extends State<StudyMateApp> {
           : isLoggedIn
               ? HomeScreen(
                   isDark: isDark,
-                  onToggleTheme: () => setState(() => isDark = !isDark),
+                  onToggleTheme: _toggleTheme,
                   onLogout: () => setState(() => isLoggedIn = false),
                 )
               : LoginScreen(
                   isDark: isDark,
-                  onToggleTheme: () => setState(() => isDark = !isDark),
+                  onToggleTheme: _toggleTheme,
                   onLoginSuccess: () => setState(() => isLoggedIn = true),
                 ),
     );

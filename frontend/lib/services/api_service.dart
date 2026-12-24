@@ -45,6 +45,43 @@ class ApiService {
     return 'Learner';
   }
 
+  static Future<bool> getThemeIsDark() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool('theme_is_dark') ?? false;
+  }
+
+  static Future<void> setThemeIsDark(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('theme_is_dark', value);
+  }
+
+  static Future<bool> verifySession() async {
+    final token = await getToken();
+    if (token == null) return false;
+    try {
+      final res = await http.get(
+        Uri.parse('$baseUrl/auth/me'),
+        headers: await _authHeaders(),
+      );
+      if (res.statusCode == 200) {
+        final data = jsonDecode(res.body);
+        final fullName = (data['full_name'] ?? '').toString().trim();
+        if (fullName.isNotEmpty) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('user_name', fullName);
+        }
+        return true;
+      }
+      if (res.statusCode == 401) {
+        await logout();
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return true;
+    }
+  }
+
   static Future<void> logout() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('jwt_token');
@@ -105,6 +142,10 @@ class ApiService {
         await saveToken(data['access_token']);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('user_email', email);
+        final fullName = (data['full_name'] ?? '').toString().trim();
+        if (fullName.isNotEmpty) {
+          await prefs.setString('user_name', fullName);
+        }
         return null;
       }
       try {
@@ -219,6 +260,18 @@ class ApiService {
       if (res.statusCode == 200) return jsonDecode(res.body);
     } catch (_) {}
     return [];
+  }
+
+  static Future<bool> clearMessages(int subjectId) async {
+    try {
+      final res = await http.delete(
+        Uri.parse('$baseUrl/subjects/$subjectId/messages'),
+        headers: await _authHeaders(),
+      );
+      return res.statusCode == 204;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<Map<String, dynamic>?> sendMessage(

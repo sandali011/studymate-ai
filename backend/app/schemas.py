@@ -9,7 +9,7 @@ class UserCreate(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password(cls,value:str)->str:
-        if not any(c.upper() for c in value):
+        if not any(c.isupper() for c in value):
             raise ValueError("Password must contain at least one uppercase letter")
         if not any(c.isdigit() or (not c.isalnum() and not c.isspace()) for c in value):
             raise ValueError("Password must contain at least one number or symbol")
@@ -20,8 +20,8 @@ class UserResponse(BaseModel):
     full_name:str
     email:EmailStr
 
-    class config:
-        from_attributer = True
+    class Config:
+        from_attributes = True
 
 class UserLogin(BaseModel):
     email: EmailStr
@@ -30,6 +30,7 @@ class UserLogin(BaseModel):
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+    full_name: str = ""
 
 class SubjectCreate(BaseModel):
     name: str = Field(min_length=1, max_length=100)

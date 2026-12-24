@@ -307,12 +307,48 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   Future<void> _deleteSubjectOptimistic(Map<String, dynamic> subject) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Row(
+          children: [
+            Icon(Icons.delete_outline_rounded, color: Colors.redAccent),
+            SizedBox(width: 8),
+            Text('Delete Subject?'),
+          ],
+        ),
+        content: Text(
+          'Delete "${subject['name']}"? All uploaded PDFs, AI chats, and quiz scores inside this subject will be permanently removed.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     final idx = subjects.indexWhere((s) => s['id'] == subject['id']);
     if (idx == -1) return;
-    setState(() => subjects.removeAt(idx));
+    final prevScores = subjectScores[subject['id']];
+    setState(() {
+      subjects.removeAt(idx);
+      subjectScores.remove(subject['id']);
+    });
     final ok = await ApiService.deleteSubject(subject['id']);
     if (!ok && mounted) {
-      setState(() => subjects.insert(idx, subject));
+      setState(() {
+        subjects.insert(idx, subject);
+        if (prevScores != null) subjectScores[subject['id']] = prevScores;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Could not delete subject. Please try again.'),

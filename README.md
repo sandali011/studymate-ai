@@ -21,17 +21,17 @@
 
 ## ✨ Key Features
 
-- **📂 Subject Workspaces:** Organize lecture notes, past papers, chats, and quiz history cleanly by university module/subject.
-- **📄 Multi-PDF Upload & Scanned PDF OCR:** Upload one or multiple PDFs at once. Uses `pypdf` for fast text extraction with automatic **Gemini Vision Multimodal OCR fallback** for scanned/image-based PDFs, preserving `[Page X]` references.
+- **📂 Subject Workspaces & Live Search:** Organize lecture notes, past papers, chats, and quiz history cleanly by university module/subject with instant subject search and delete confirmation safeguards.
+- **📄 Multi-PDF Upload & Scanned PDF OCR:** Upload one or multiple PDFs at once (with file-size, empty-file, and encrypted/corrupted PDF validation). Uses `pypdf` for fast text extraction with automatic **Gemini Vision Multimodal OCR fallback** for scanned/image-based PDFs, preserving `[Page X]` references.
 - **🎯 NotebookLM-Style Selective Source Filtering (RAG):** Choose **1 specific PDF**, **multiple PDFs**, or **All PDFs** from a persistent left sidebar (Desktop Web) or slide-out drawer (Mobile) to scope AI Chat, Summaries, and Quizzes.
-- **💬 Context-Aware AI Chat & Voice Input:** Ask questions by typing or using **Voice-to-Text (🎤 Mic)** with persistent PostgreSQL chat history. Supports both grounded lecture-note Q&A (with page citations) and step-by-step model answers for past exam papers.
-- **📝 One-Click Exam Summary:** Generates structured, exam-focused bullet-point summaries from selected PDFs.
-- **🧠 Interactive Practice & AI Grading:**
-  - **MCQ Quiz Generator:** Generates 5 structured JSON multiple-choice questions from selected notes with instant scoring and explanations.
+- **🤖 3D AI Tutor Chat, Quick Prompts & Voice Input:** Interactive AI Tutor welcome screen with one-tap Quick Prompts, **Voice-to-Text (🎤 Mic)** input, formatted Markdown responses (headings, bold, bullets, inline code), persistent PostgreSQL chat history, and one-tap **Clear Chat**.
+- **📝 One-Click Exam Summary:** Generates structured, exam-focused Markdown summaries from selected PDFs with one-tap **Copy Summary**.
+- **🧠 Interactive Practice, AI Grading & Progress Analytics:**
+  - **MCQ Quiz Generator:** Generates 5 structured JSON multiple-choice questions with instant circular score ring, color-coded review, and explanations.
   - **Short-Answer / Essay Practice:** Generates practice questions and grades typed student answers out of 10 with personalized AI feedback.
-  - **Score Tracking:** Persists quiz and practice scores in PostgreSQL.
-- **🔐 Secure Authentication:** JWT (`HS256`) authentication, `bcrypt` password hashing, custom Pydantic password strength validation (8+ chars, uppercase, number/symbol), and strict per-user data isolation.
-- **🎨 Responsive Adaptive UI:** Built from a single Flutter codebase with **Light & Dark Theme Toggle**, 60fps 3D-perspective hero card, adaptive bottom navigation (Mobile) / top tabs & left sidebar (Desktop), optimistic UI updates, and user initial avatars.
+  - **My Progress Analytics & Reset:** Animated **Circular Mastery Progress Ring**, per-subject breakdown bars, best-score tracking, and one-tap **Clear / Reset Progress** (per-subject or global).
+- **🔐 Secure Authentication & Session Persistence:** JWT (`HS256`) authentication with automatic startup session verification (`/auth/me`), `bcrypt` password hashing, strong Pydantic password validation (8+ chars, uppercase, number/symbol), and strict per-user data isolation.
+- **🎨 Responsive Adaptive UI & Web Performance:** Single Flutter codebase with **persisted Light & Dark Theme Toggle**, bespoke 3D AI Tutor & study illustrations, instant branded HTML splash loader with backend warm-up ping, and immutable Vercel asset caching.
 
 ---
 
@@ -81,18 +81,20 @@
 | :--- | :--- | :--- |
 | `GET` | `/` | Health check & PostgreSQL connectivity verification |
 | `POST` | `/auth/register` | Register a new user with strong password validation |
-| `POST` | `/auth/login` | Authenticate user and issue JWT Bearer token |
+| `POST` | `/auth/login` | Authenticate user and issue JWT Bearer token + user full name |
+| `GET` | `/auth/me` | Verify current JWT session and return authenticated user profile |
 | `GET / POST` | `/subjects/` | List or create user's study subjects |
-| `DELETE` | `/subjects/{id}` | Cascade-delete a subject and its documents/messages |
-| `GET / POST` | `/subjects/{id}/documents/` | List or upload PDFs (with Gemini OCR fallback) |
+| `DELETE` | `/subjects/{id}` | Cascade-delete a subject and its documents/messages/scores |
+| `GET / POST` | `/subjects/{id}/documents/` | List or upload PDFs (with validation & Gemini OCR fallback) |
 | `DELETE` | `/subjects/{id}/documents/{doc_id}` | Delete a specific uploaded PDF |
 | `POST` | `/subjects/{id}/chat` | RAG AI Chat with optional `document_ids` filter |
-| `GET` | `/subjects/{id}/messages` | Fetch persistent chat history |
+| `GET / DELETE` | `/subjects/{id}/messages` | Fetch or clear persistent chat history for a subject |
 | `POST` | `/subjects/{id}/summary` | Generate exam summary for selected or all PDFs |
 | `POST` | `/subjects/{id}/quiz/mcq` | Generate 5 structured MCQ questions |
 | `POST` | `/subjects/{id}/quiz/essay` | Generate 3 short-answer / essay practice questions |
 | `POST` | `/subjects/{id}/quiz/grade-essay` | Grade student's essay answer with AI score & feedback |
-| `GET / POST` | `/subjects/{id}/quiz/scores` | Save and retrieve practice score history |
+| `GET / POST / DELETE` | `/subjects/{id}/quiz/scores` | Retrieve, save, or clear practice scores for a subject |
+| `GET / DELETE` | `/quiz/scores` | Retrieve or reset all practice scores across all subjects |
 
 ---
 
